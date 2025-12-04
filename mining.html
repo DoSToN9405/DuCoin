@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MIRA Miner</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/js-sha1/1.0.6/sha1.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f0f1b;
+      color: white;
+      margin: 0;
+      padding: 16px;
+      text-align: center;
+    }
+    .logo {
+      font-size: 32px;
+      margin: 10px 0;
+      color: #7af;
+    }
+    .card {
+      background: #1a1a2e;
+      border-radius: 16px;
+      padding: 20px;
+      margin: 15px 0;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .balance {
+      font-size: 28px;
+      font-weight: bold;
+      color: #7affb3;
+      margin: 10px 0;
+    }
+    button {
+      background: #5a5aff;
+      color: white;
+      border: none;
+      padding: 14px;
+      border-radius: 12px;
+      width: 100%;
+      font-size: 18px;
+      font-weight: bold;
+      margin-top: 10px;
+    }
+    button:disabled {
+      background: #444;
+      opacity: 0.7;
+    }
+    #log {
+      height: 120px;
+      overflow-y: auto;
+      background: #0f172a;
+      padding: 12px;
+      border-radius: 10px;
+      text-align: left;
+      font-family: monospace;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="logo">⛏️ MIRA</div>
+  
+  <div class="card">
+    <div>Ваш ID:</div>
+    <div id="user-id">—</div>
+    <div class="balance" id="balance">—</div>
+    <div>MIRA</div>
+    <button id="btn" onclick="toggleMining()">▶️ Запустить майнинг</button>
+  </div>
+
+  <div class="card">
+    <div>Статус:</div>
+    <pre id="log">Ожидание...</pre>
+  </div>
+
+  <script>
+    // === Настройки ===
+    const SERVER = "https://11e5d0125171.ngrok-free.app"; // ← ТВОЙ NGROK
+    const TG = window.Telegram.WebApp;
+    TG.expand();
+    TG.ready();
+
+    // Получаем ID пользователя Telegram
+    const userId = TG.initDataUnsafe?.user?.id || Math.floor(Math.random() * 1e9);
+    const username = `tg_${userId}`;
+    document.getElementById("user-id").innerText = username;
+
+    let mining = false;
+
+    // === Переключение майнинга ===
+    function toggleMining() {
+      mining = !mining;
+      const btn = document.getElementById("btn");
+      if (mining) {
+        btn.innerText = "⏹️ Остановить";
+        log("🟢 Майнинг запущен");
+        mineLoop();
+      } else {
+        btn.innerText = "▶️ Запустить";
+        log("🛑 Остановлен");
+      }
+    }
+
+    // === Основной цикл майнинга ===
+    async function mineLoop() {
+      while (mining) {
+        try {
+          // Получаем задачу
+          const job = await fetch(`${SERVER}/job`).then(r => r.json());
+          log(`🧩 Задача: ${job.challenge.slice(0,10)}...`);
+
+          // Перебираем nonce
+          for (let n = 0; n < 50000 && mining; n++) {
+            const h = sha1(job.challenge + n);
+            if (h.startsWith(job.difficulty)) {
+              // Отправляем решение
+              const res = await fetch(`${SERVER}/submit`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  username: username,
+                  nonce: n,
+                  challenge: job.challenge,
+                  issued_at: job.issued_at
+                })
+              });
+              const data = await res.json();
+              if (data.status === "success") {
+                log(`✅ +1 MIRA | ${h.slice(0,6)}`);
+                updateBalance();
+              }
+              break;
+            }
+            // Микрозадержка для плавности
+            if (n % 10000 === 0) await new Promise(r => setTimeout(r, 1));
+          }
+          await new Promise(r => setTimeout(r, 200));
+        } catch (e) {
+          log("❗ " + (e.message || "Ошибка"));
+          mining = false;
+          document.getElementById("btn").innerText = "▶️ Запустить";
+          break;
+        }
+      }
+    }
+
+    // === Обновление баланса ===
+    async function updateBalance() {
+      try {
+        const res = await fetch(`${SERVER}/balance/${username}`);
+        const data = await res.json();
+        document.getElementById("balance").innerText = data.balance || 0;
+      } catch (e) {}
+    }
+
+    // === Логирование ===
+    function log(msg) {
+      const el = document.getElementById("log");
+      const time = new Date().toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit" });
+      el.innerHTML += `[${time}] ${msg}\n`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    // === Старт ===
+    updateBalance();
+  </script>
+</body>
+</html>
